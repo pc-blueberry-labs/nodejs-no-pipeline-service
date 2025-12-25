@@ -1,0 +1,166 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: nodejs-no-pipeline-service
+  annotations:
+    description: "Build pipeline for Node.js Express service"
+spec:
+  params:
+    # Git parameters
+    - name: git-url
+      type: string
+      description: "Git repository URL to clone"
+    - name: git-revision
+      type: string
+      description: "Git revision to checkout (branch, tag, or commit SHA)"
+      default: "main"
+    
+    # Image build parameters
+    - name: image
+      type: string
+      description: "Container image name with registry and tag (e.g., registry/repo:tag)"
+    - name: contextDir
+      type: string
+      description: "Build context directory relative to repository root"
+      default: "."
+    - name: dockerfilePath
+      type: string
+      description: "Path to Dockerfile relative to context directory"
+      default: "Dockerfile"
+    
+    # Dockerfile export parameters
+    - name: dockerfile-config-map-name
+      type: string
+      description: "Name of the ConfigMap to store Dockerfile content"
+    - name: dockerfile-config-map-namespace
+      type: string
+      description: "Namespace for the Dockerfile ConfigMap"
+      default: "planton-cloud-pipelines"
+    
+    # Kustomize parameters
+    - name: config-map-name
+      type: string
+      description: "Name of the ConfigMap to store Kustomize manifests"
+    - name: config-map-namespace
+      type: string
+      description: "Namespace for the Kustomize ConfigMap"
+      default: "planton-cloud-pipelines"
+    - name: project-root
+      type: string
+      description: "Relative path to project root inside repository"
+      default: "."
+    - name: kustomize-base-directory
+      type: string
+      description: "Path to Kustomize base directory relative to project root"
+      default: "_kustomize"
+    
+    # Resource tracking parameters
+    - name: owner-identifier-label-key
+      type: string
+      description: "Label key for resource ownership tracking"
+      default: ""
+    - name: owner-identifier-label-value
+      type: string
+      description: "Label value for resource ownership (pipeline ID)"
+      default: ""
+  
+  workspaces:
+    - name: source
+      description: "Shared workspace for source code across all tasks"
+    - name: package-credentials
+      description: "Container registry credentials (legacy, optional)"
+  
+  tasks:
+    # Task 1: Clone the repository
+    - name: git-checkout
+      taskRef:
+        resolver: git
+        params:
+          - name: url
+            value: "https://github.com/plantoncloud/tekton-hub.git"
+          - name: revision
+            value: "main"
+          - name: pathInRepo
+            value: "tasks/git-clone.yaml"
+      params:
+        - name: url
+          value: $(params.git-url)
+        - name: revision
+          value: $(params.git-revision)
+        - name: depth
+          value: "1"
+        - name: deleteExisting
+          value: "true"
+        - name: verbose
+          value: "true"
+      workspaces:
+        - name: output
+          workspace: source
+    
+    # Task 2: Build and push container image with BuildKit
+    - name: build-image
+      taskRef:
+        resolver: git
+        params:
+          - name: url
+            value: "https://github.com/plantoncloud/tekton-hub.git"
+          - name: revision
+            value: "main"
+          - name: pathInRepo
+            value: "tasks/buildkit.yaml"
+      params:
+        - name: image
+          value: $(params.image)
+        - name: contextDir
+          value: $(params.contextDir)
+        - name: dockerfilePath
+          value: $(params.dockerfilePath)
+        - name: cache
+          value: "true"
+        - name: push
+          value: "true"
+        - name: dockerfile-config-map-name
+          value: $(params.dockerfile-config-map-name)
+        - name: dockerfile-config-map-namespace
+          value: $(params.dockerfile-config-map-namespace)
+        - name: owner-identifier-label-key
+          value: $(params.owner-identifier-label-key)
+        - name: owner-identifier-label-value
+          value: $(params.owner-identifier-label-value)
+      workspaces:
+        - name: source
+          workspace: source
+        - name: dockerconfig
+          workspace: package-credentials
+      runAfter:
+        - git-checkout
+    
+    # Task 3: Generate Kubernetes manifests with Kustomize
+    - name: kustomize-build
+      taskRef:
+        resolver: git
+        params:
+          - name: url
+            value: "https://github.com/plantoncloud/tekton-hub.git"
+          - name: revision
+            value: "main"
+          - name: pathInRepo
+            value: "tasks/kustomize-build.yaml"
+      params:
+        - name: config-map-name
+          value: $(params.config-map-name)
+        - name: config-map-namespace
+          value: $(params.config-map-namespace)
+        - name: project-root
+          value: $(params.project-root)
+        - name: kustomize-base-directory
+          value: $(params.kustomize-base-directory)
+        - name: owner-identifier-label-key
+          value: $(params.owner-identifier-label-key)
+        - name: owner-identifier-label-value
+          value: $(params.owner-identifier-label-value)
+      workspaces:
+        - name: source
+          workspace: source
+      runAfter:
+        - build-image
