@@ -1,0 +1,13 @@
+{
+  "name": "nodejs-no-pipeline-service",
+  "version": "1.0.0",
+  "description": "Simple Express service for testing",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "build": "echo 'No build needed for this simple service'"
+  },
+  "dependencies": {
+    "express": "^4.18.0"
+  }
+}
